@@ -65,6 +65,43 @@ python examples/dms_denoiser.py --z notebooks/10081_noisy.jpg --algo SLPAM-eps-d
 
 </details>
 
+## Reference solver and more examples
+
+`pdms/` is a short NumPy implementation of the model above, written for this repository:
+PALM and SL-PAM, ℓ1 and Ambrosio–Tortorelli penalties, and ε-descent. It is not the
+authors' original `tools_dms` library: it denoises only (`A` = identity), takes ε **in
+pixels**, and uses a proximal weight `d = 1` in the SL-PAM edge step.
+
+```python
+from pdms import dms, psnr
+res = dms(z, beta=4, lamb=0.01, algo="SLPAM", norm="AT", eps=0.3)
+res.x, res.e, res.energies
+```
+
+| Example | Shows |
+|---|---|
+| `examples/compare_schemes.py` | PALM vs SL-PAM, ℓ1 vs AT, on a synthetic image: PSNR, edge Jaccard, objective decrease |
+| `examples/eps_descent.py` | AT contours sharpening as ε decreases |
+| `examples/parameter_grid.py` | Grid search of (β, λ) by PSNR |
+| `examples/color_denoising.py` | Colour image with one shared edge map |
+
+Each takes `--save FILE` and `--no-show`. Saved outputs are in `docs/figures/`.
+Tests: `python -m pytest tests`.
+
+![schemes](docs/figures/compare_schemes.png)
+
+## Animations
+
+`visualizations/dms_scenes.py` holds [Manim](https://www.manim.community/) scenes in the
+3Blue1Brown style (black background, Computer Modern / CMU Serif): the functional term
+by term, where edge variables live, SL-PAM iterations, PALM vs SL-PAM, and ε-descent.
+A rendered cut is [`docs/videos/dms_explainer.mp4`](docs/videos/dms_explainer.mp4).
+
+```bash
+pip install -r requirements-viz.txt
+manim -qh visualizations/dms_scenes.py ModelIntro EdgeGrid Iterations SchemeComparison EpsDescent
+```
+
 ## GUI
 
 `python denoiser_IDE.py` opens a small PyQt5 window to denoise an image with a median filter or DMS.

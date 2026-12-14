@@ -1,0 +1,4 @@
+# Animations in visualizations/ (in addition to requirements.txt)
+# System packages: a LaTeX distribution with dvisvgm, and the CMU Serif font
+# (Debian/Ubuntu: texlive-latex-extra cm-super dvisvgm fonts-cmu libpango1.0-dev)
+manim>=0.18
