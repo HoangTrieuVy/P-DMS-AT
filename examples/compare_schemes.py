@@ -16,7 +16,7 @@ def main():
     p.add_argument("--noise", type=float, default=0.1)
     p.add_argument("--beta", type=float, default=4.0)
     p.add_argument("--lamb", type=float, default=0.01)
-    p.add_argument("--eps", type=float, default=0.3, help="AT epsilon, in pixels")
+    p.add_argument("--eps", type=float, default=0.2, help="AT epsilon (paper: 0.2)")
     p.add_argument("--it", type=int, default=300)
     args = p.parse_args()
     setup_matplotlib(args)

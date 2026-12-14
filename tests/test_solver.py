@@ -2,8 +2,7 @@ import numpy as np
 import pytest
 
 from pdms import dms, grad, grad_adjoint, jaccard, psnr, true_edges
-from pdms.solver import _laplacian, _laplacian_eigenvalues
-from scipy.fft import dctn, idctn
+from pdms.solver import _symbols, curl, curl_adjoint, prox_at
 
 
 def synthetic(n=48, noise=0.1, seed=0):
@@ -21,12 +20,27 @@ def test_grad_adjoint():
     assert np.isclose(np.sum(grad(x) * g), np.sum(x * grad_adjoint(g)))
 
 
-def test_dct_diagonalises_laplacian():
-    rng = np.random.default_rng(2)
-    e = rng.normal(size=(6, 8, 2))
-    eig = _laplacian_eigenvalues(6, 8)
-    via_dct = idctn(eig * dctn(e, type=2, axes=(0, 1), norm="ortho"), type=2, axes=(0, 1), norm="ortho")
-    assert np.allclose(via_dct, _laplacian(e))
+def test_curl_adjoint():
+    rng = np.random.default_rng(3)
+    e, f = rng.normal(size=(5, 7, 2)), rng.normal(size=(5, 7))
+    assert np.isclose(np.sum(curl(e) * f), np.sum(e * curl_adjoint(f)))
+
+
+def test_curl_of_gradient_vanishes():
+    """DEC exactness D1 D0 = 0 on the periodic complex."""
+    u = np.random.default_rng(4).normal(size=(6, 9, 1))
+    assert np.allclose(curl(grad(u)[:, :, 0, :]), 0)
+
+
+def test_prox_at_matches_dense_solve():
+    """Proposition 1: (eta1 Id + eta2 D1* D1)^{-1} y, Fourier vs dense matrix."""
+    h, w, eta1, eta2 = 4, 5, 1.3, 0.7
+    n = h * w * 2
+    basis = np.eye(n).reshape(n, h, w, 2)
+    mat = np.stack([(eta1 * b + eta2 * curl_adjoint(curl(b))).ravel() for b in basis], axis=1)
+    y = np.random.default_rng(5).normal(size=(h, w, 2))
+    expected = np.linalg.solve(mat, y.ravel()).reshape(h, w, 2)
+    assert np.allclose(prox_at(y, eta1, eta2, _symbols(h, w)), expected)
 
 
 @pytest.mark.parametrize("algo", ["PALM", "SLPAM"])
@@ -37,7 +51,9 @@ def test_energy_decreases_and_denoises(algo, norm):
     en = np.array(res.energies)
     assert np.all(np.diff(en) <= 1e-8 * np.abs(en[:-1]))
     assert psnr(res.x, x) > psnr(z, x) + 3
-    assert res.e.min() >= -1e-9 and res.e.max() <= 1 + 1e-9
+    # l1 projects on [0, 1]; with AT the paper adds no constraint and e stays near [0, 1]
+    slack = 1e-9 if norm == "l1" else 1e-2
+    assert res.e.min() >= -slack and res.e.max() <= 1 + slack
 
 
 def test_edges_found():
@@ -64,3 +80,11 @@ def test_color_shared_edges():
 def test_bad_args():
     with pytest.raises(ValueError):
         dms(np.zeros((4, 4)), 1, 1, algo="nope")
+
+
+def test_golden_grid_search_finds_peak():
+    from pdms import golden_grid_search
+    score = lambda b, l: -((np.log10(b) - 0.6) ** 2 + (np.log10(l) + 1.7) ** 2)  # noqa: E731
+    res = golden_grid_search(score, (0.1, 100), (1e-4, 1), n_levels=5)
+    assert abs(np.log10(res.best[0]) - 0.6) < 0.1 and abs(np.log10(res.best[1]) + 1.7) < 0.1
+    assert len(res.levels) == 5

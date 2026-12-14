@@ -1,88 +1,118 @@
-r"""Discrete Mumford-Shah denoising with PALM and SL-PAM.
+r"""Discrete Mumford-Shah denoising with PALM and SL-PAM (Le, Foare & Pustelnik, 2022).
 
-Model (denoising, A = identity)::
+Model (denoising, A = identity), eq. (2) of the paper::
 
-    min_{x, e}  1/2 ||x - z||^2  +  beta ||(1 - e) * D x||^2  +  lambda h(e)
+    min_{u, e}  1/2 ||u - z||^2  +  beta ||(1 - e) * D0 u||^2  +  lambda R(e)
 
-* ``x`` is the image, shape (H, W, C). ``z`` is the noisy image.
-* ``D`` is the forward-difference gradient with Neumann boundary: ``D x`` has shape
-  (H, W, C, 2), the last axis holding horizontal and vertical differences.
-* ``e`` lives on the edges between pixels, shape (H, W, 2), shared by all channels.
-  ``e`` near 1 marks a contour: it switches off smoothing across that edge.
-* ``h`` is either
+Discretisation, following the paper's discrete exterior calculus (DEC) set-up:
 
-  - ``"l1"``: ``||e||_1`` with ``e`` in [0, 1], or
-  - ``"AT"``: Ambrosio-Tortorelli, ``eps ||D e||^2 + 1/(4 eps) ||e||^2``.
+* The image is a 2D cell complex: pixels are vertices (0-cells), and the contour variable
+  ``e`` lives on the edges between neighbouring pixels (1-cells). Faces (2-cells) sit
+  between four pixels. Boundaries are periodic, as in the paper's experiments (its Fig. 2),
+  so ``|E| = 2N`` and ``|F| = N``.
+* ``D0 = [H; V]`` is the oriented vertex-to-edge incidence matrix: ``H`` and ``V`` are the
+  horizontal and vertical forward differences. ``e = [e_h; e_v]`` has shape (H, W, 2).
+* ``D1 = [V, -H]`` is the edge-to-face incidence matrix, a discrete curl:
+  ``(D1 e)_f = (V e_h)_f - (H e_v)_f``. Since H and V commute, ``D1 D0 = 0``.
+* ``R`` is either
 
-  ``eps`` is in pixels (grid spacing 1). Each unit of contour costs about ``lambda/2``
-  with AT and ``lambda`` with l1. Once eps is well below one pixel, a one-pixel-wide
-  contour costs ``lambda/(4 eps)``, so contours fade unless lambda is lowered.
-  The original ``tools_dms`` library may scale eps differently.
+  - ``"l1"``: ``||e||_1`` (the earlier D-MS model, SL-PAM paper), with e in [0, 1], or
+  - ``"AT"``: Ambrosio-Tortorelli, eq. (4): ``R_AT(e) = 1/(4 eps) ||e||^2 + eps ||D1 e||^2``.
 
-Algorithms (one x-step and one e-step per iteration):
+Algorithms (one u-step, then one e-step, per iteration):
 
-* ``PALM``: a proximal gradient step on each block, with steps set by the
-  block Lipschitz constants.
-* ``SLPAM``: the same x-step. The e-step minimises the coupling term exactly, plus a
-  proximal term ``d/2 ||e - e_k||^2`` (semi-linearized PAM). With ``l1`` this has a
-  closed form. With ``AT`` it is a linear system, solved by conjugate gradient.
+* ``PALM`` (Algorithm 1): proximal gradient steps on u and on e. With AT, the e-step is
+  Proposition 1, ``e = (eta2 D1* D1 + eta1 Id)^{-1} y`` with ``eta1 = 1 + lambda/(2 eps d)``
+  and ``eta2 = 2 lambda eps / d``. With periodic boundaries it is solved exactly in the
+  Fourier domain: per frequency the matrix is ``eta1 Id + eta2 conj(w) w^T`` with
+  ``w = (v, -h)``, inverted by the Sherman-Morrison formula (the paper's block
+  inversion lemma).
+* ``SLPAM`` (Algorithm 2): same u-step. The e-step is the exact proximal step of
+  ``beta S(u, .) + lambda R`` with weight d. With l1 it is separable. With AT it is
+  Proposition 2, a linear system whose diagonal part depends on ``(D0 u)^2``. That
+  breaks the Fourier structure, so it is solved here by conjugate gradient.
 * ``*-eps-descent``: run the solver for ``eps, eps/q, eps/q^2, ...`` down to
   ``eps_min`` (``q = 1.5``), warm-starting each stage from the previous one.
 """
 from dataclasses import dataclass, field
 
 import numpy as np
-from scipy.fft import dctn, idctn
 from scipy.sparse.linalg import LinearOperator, cg
 
 ALGORITHMS = ("PALM", "SLPAM", "PALM-eps-descent", "SLPAM-eps-descent")
 PENALTIES = ("l1", "AT")
 EPS_DECREASE = 1.5
-STEP_SAFETY = 1.01  # PALM steps are 1 / (STEP_SAFETY * Lipschitz constant)
+STEP_SAFETY = 1.01  # c_k = 1.01 beta L_u and d_k = 1.01 beta L_e, as in the paper
 
 
 # ---------------------------------------------------------------------------
-# Finite differences
+# DEC operators on the periodic pixel grid
 # ---------------------------------------------------------------------------
+def _h(a):
+    """Horizontal forward difference H (periodic) along axis 1."""
+    return np.roll(a, -1, axis=1) - a
+
+
+def _v(a):
+    """Vertical forward difference V (periodic) along axis 0."""
+    return np.roll(a, -1, axis=0) - a
+
+
+def _h_adj(a):
+    return np.roll(a, 1, axis=1) - a
+
+
+def _v_adj(a):
+    return np.roll(a, 1, axis=0) - a
+
+
 def grad(x):
-    """Forward differences of x (H, W, C) -> (H, W, C, 2), zero at the far border."""
-    g = np.zeros(x.shape + (2,))
-    g[:, :-1, :, 0] = x[:, 1:] - x[:, :-1]
-    g[:-1, :, :, 1] = x[1:] - x[:-1]
-    return g
+    """D0 = [H; V]: pixels (H, W, C) -> edges (H, W, C, 2)."""
+    return np.stack([_h(x), _v(x)], axis=-1)
 
 
 def grad_adjoint(g):
-    """Adjoint of :func:`grad`: (H, W, C, 2) -> (H, W, C)."""
-    gx, gy = g[..., 0], g[..., 1]
-    out = np.zeros(g.shape[:-1])
-    out[:, :-1] -= gx[:, :-1]
-    out[:, 1:] += gx[:, :-1]
-    out[:-1] -= gy[:-1]
-    out[1:] += gy[:-1]
-    return out
+    """D0^*: edges (H, W, C, 2) -> pixels (H, W, C)."""
+    return _h_adj(g[..., 0]) + _v_adj(g[..., 1])
 
 
-def _laplacian(e):
-    """D^T D applied to each of the two edge maps; e has shape (H, W, 2)."""
-    return grad_adjoint(grad(e))
+def curl(e):
+    """D1 = [V, -H]: edges (H, W, 2) -> faces (H, W)."""
+    return _v(e[..., 0]) - _h(e[..., 1])
 
 
-def _laplacian_eigenvalues(h, w):
-    """Eigenvalues of the Neumann Laplacian D^T D in the DCT-II basis, shape (H, W, 1)."""
-    ev_h = 2 - 2 * np.cos(np.pi * np.arange(h) / h)
-    ev_w = 2 - 2 * np.cos(np.pi * np.arange(w) / w)
-    return (ev_h[:, None] + ev_w[None, :])[:, :, None]
+def curl_adjoint(f):
+    """D1^*: faces (H, W) -> edges (H, W, 2)."""
+    return np.stack([_v_adj(f), -_h_adj(f)], axis=-1)
+
+
+def _symbols(h, w):
+    """Fourier symbols of H and V on an (h, w) periodic grid."""
+    kx = np.exp(2j * np.pi * np.fft.fftfreq(w))[None, :]
+    ky = np.exp(2j * np.pi * np.fft.fftfreq(h))[:, None]
+    return np.broadcast_to(kx - 1, (h, w)), np.broadcast_to(ky - 1, (h, w))
+
+
+def prox_at(y, eta1, eta2, symbols):
+    """Solve (eta1 Id + eta2 D1* D1) e = y exactly (Proposition 1), y of shape (H, W, 2)."""
+    sh, sv = symbols
+    yh, yv = np.fft.fft2(y[..., 0]), np.fft.fft2(y[..., 1])
+    # D1 in Fourier: w^T e_hat with w = (sv, -sh); D1* D1 = conj(w) w^T (rank one).
+    wy = sv * yh - sh * yv
+    coef = eta2 * wy / (eta1 + eta2 * (np.abs(sv) ** 2 + np.abs(sh) ** 2))
+    eh = (yh - np.conj(sv) * coef) / eta1
+    ev = (yv + np.conj(sh) * coef) / eta1
+    return np.stack([np.fft.ifft2(eh).real, np.fft.ifft2(ev).real], axis=-1)
 
 
 # ---------------------------------------------------------------------------
 # Objective and metrics
 # ---------------------------------------------------------------------------
 def penalty(e, norm, eps):
-    """Edge penalty h(e); eps in pixels."""
+    """Edge penalty R(e)."""
     if norm == "l1":
         return np.abs(e).sum()
-    return eps * np.sum(grad(e) ** 2) + np.sum(e ** 2) / (4 * eps)
+    return np.sum(e ** 2) / (4 * eps) + eps * np.sum(curl(e) ** 2)
 
 
 def energy(x, e, z, beta, lamb, norm="l1", eps=0.02):
@@ -122,33 +152,31 @@ def _x_step(x, e, z, beta):
     return (y + tau * z) / (1 + tau)  # prox of tau/2 ||. - z||^2
 
 
-def _palm_e_step(e, g2, beta, lamb, norm, eps, eig):
+def _palm_e_step(e, g2, beta, lamb, norm, eps, symbols):
     lipschitz = 2 * beta * max(g2.max(), 1e-12)
     sigma = 1 / (STEP_SAFETY * lipschitz)
     y = e + sigma * 2 * beta * (1 - e) * g2
     if norm == "l1":
         return np.clip(y - sigma * lamb, 0, 1)
-    # prox of sigma*lambda*AT: (1 + s/(2 eps)) e + 2 s eps D^T D e = y, diagonal in DCT
-    s = sigma * lamb
-    denom = 1 + s / (2 * eps) + 2 * s * eps * eig
-    return idctn(dctn(y, type=2, axes=(0, 1), norm="ortho") / denom,
-                 type=2, axes=(0, 1), norm="ortho")
+    # Proposition 1 with d_k = 1 / sigma
+    return prox_at(y, 1 + sigma * lamb / (2 * eps), 2 * sigma * lamb * eps, symbols)
 
 
 def _slpam_e_step(e, g2, beta, lamb, norm, eps, d):
     if norm == "l1":
         return np.clip((2 * beta * g2 + d * e - lamb) / (2 * beta * g2 + d), 0, 1)
-    # (2 beta g2 + d + lambda/(2 eps)) e + 2 lambda eps D^T D e = 2 beta g2 + d e_k
+    # Proposition 2 (times d):
+    # (2 beta g2 + d + lambda/(2 eps)) e + 2 lambda eps D1* D1 e = 2 beta g2 + d e_k
     diag = 2 * beta * g2 + d + lamb / (2 * eps)
     shape = e.shape
 
     def matvec(v):
         v = v.reshape(shape)
-        return (diag * v + 2 * lamb * eps * _laplacian(v)).ravel()
+        return (diag * v + 2 * lamb * eps * curl_adjoint(curl(v))).ravel()
 
     op = LinearOperator((e.size, e.size), matvec=matvec)
     precond = LinearOperator((e.size, e.size),
-                             matvec=lambda v: v / (diag + 8 * lamb * eps).ravel())
+                             matvec=lambda v: v / (diag + 4 * lamb * eps).ravel())
     rhs = (2 * beta * g2 + d * e).ravel()
     sol, _ = cg(op, rhs, x0=e.ravel(), rtol=1e-6, maxiter=200, M=precond)
     return sol.reshape(shape)
@@ -185,12 +213,12 @@ def dms(z, beta, lamb, algo="SLPAM", norm="l1", eps=0.02, eps_min=0.002, max_ite
     beta, lamb : smoothing and contour-length weights
     algo : "PALM", "SLPAM", "PALM-eps-descent" or "SLPAM-eps-descent"
     norm : "l1" or "AT"
-    eps, eps_min : AT parameter in pixels, and the smallest value reached by eps-descent
+    eps, eps_min : AT parameter, and the smallest value reached by eps-descent
     max_iter : iterations per stage
     tol : stop when the relative change of (x, e) falls below it
-    d : proximal weight of the SL-PAM e-step. A tiny d makes the first e-step, computed
-        on the noisy image, switch smoothing off almost everywhere, and the iterates stall
-        there. d around 1 avoids that on images in [0, 1].
+    d : proximal weight d_k of the SL-PAM e-step. The paper uses 1e-4. Here 1 is the
+        default because it is more robust: with a tiny d, the first e-step (computed on the
+        noisy image) can switch smoothing off almost everywhere and the iterates stall.
     record_every : store (x, e) every that many iterations (0: never)
     """
     if algo not in ALGORITHMS:
@@ -205,7 +233,7 @@ def dms(z, beta, lamb, algo="SLPAM", norm="l1", eps=0.02, eps_min=0.002, max_ite
     h, w, _ = z.shape
     x = z.copy() if x0 is None else _as3d(x0).copy()
     e = np.zeros((h, w, 2)) if e0 is None else np.array(e0, dtype=float)
-    eig = _laplacian_eigenvalues(h, w)
+    symbols = _symbols(h, w)
     base = algo.replace("-eps-descent", "")
 
     if algo.endswith("eps-descent"):
@@ -221,7 +249,7 @@ def dms(z, beta, lamb, algo="SLPAM", norm="l1", eps=0.02, eps_min=0.002, max_ite
             x_new = _x_step(x, e, z, beta)
             g2 = np.sum(grad(x_new) ** 2, axis=2)
             if base == "PALM":
-                e_new = _palm_e_step(e, g2, beta, lamb, norm, stage_eps, eig)
+                e_new = _palm_e_step(e, g2, beta, lamb, norm, stage_eps, symbols)
             else:
                 e_new = _slpam_e_step(e, g2, beta, lamb, norm, stage_eps, d)
             change = (np.linalg.norm(x_new - x) + np.linalg.norm(e_new - e)) / (

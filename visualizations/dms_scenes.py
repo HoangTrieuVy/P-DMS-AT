@@ -83,8 +83,8 @@ class ModelIntro(Scene):
         heading = title("Discrete Mumford–Shah")
         self.play(Write(heading))
 
-        energy = MathTex(r"\min_{x,\,e}\;", r"\tfrac12\|x-z\|_2^2", "+",
-                         r"\beta\,\|(1-e)\odot Dx\|_2^2", "+", r"\lambda\, h(e)",
+        energy = MathTex(r"\min_{u,\,e}\;", r"\tfrac12\|u-z\|_2^2", "+",
+                         r"\beta\,\|(1-e)\odot D_0u\|_2^2", "+", r"\lambda\, R(e)",
                          font_size=48)
         energy[1].set_color(DATA_COLOR)
         energy[3].set_color(SMOOTH_COLOR)
@@ -106,16 +106,16 @@ class ModelIntro(Scene):
 
         self.play(FadeOut(braces), energy.animate.shift(1.6 * UP))
         legend = VGroup(
-            MathTex(r"x", r"\;:\;\text{restored image}", font_size=36),
+            MathTex(r"u", r"\;:\;\text{restored image}", font_size=36),
             MathTex(r"e", r"\in[0,1]\;:\;\text{edges, between pixels}", font_size=36),
-            MathTex(r"D", r"\;:\;\text{finite differences}", font_size=36),
+            MathTex(r"D_0", r"\;:\;\text{finite differences}", font_size=36),
         ).arrange(DOWN, aligned_edge=LEFT).next_to(energy, DOWN, buff=0.6)
         legend[1][0].set_color(EDGE_COLOR)
         self.play(FadeIn(legend, shift=0.2 * UP))
         self.wait(1.5)
 
-        l1 = MathTex(r"h(e)=\|e\|_1", font_size=40, color=EDGE_COLOR)
-        at = MathTex(r"h(e)=\varepsilon\|De\|_2^2+\frac{1}{4\varepsilon}\|e\|_2^2",
+        l1 = MathTex(r"R(e)=\|e\|_1", font_size=40, color=EDGE_COLOR)
+        at = MathTex(r"R_{AT}(e)=\frac{1}{4\varepsilon}\|e\|_2^2+\varepsilon\|D_1e\|_2^2",
                      font_size=40, color=EDGE_COLOR)
         l1_name, at_name = caption("ℓ1 penalty", 26), caption("Ambrosio–Tortorelli", 26)
         pair = VGroup(VGroup(l1_name, l1).arrange(DOWN), VGroup(at_name, at).arrange(DOWN))
@@ -145,7 +145,7 @@ class EdgeGrid(Scene):
                 pixels.add(sq)
         pixels.shift(0.3 * DOWN + 3.0 * LEFT)
         self.play(FadeIn(pixels, lag_ratio=0.02), run_time=1.5)
-        note = caption("pixels  x", 28).next_to(pixels, RIGHT, buff=0.6).shift(UP)
+        note = caption("pixels  u", 28).next_to(pixels, RIGHT, buff=0.6).shift(UP)
         self.play(Write(note))
 
         def centre(i, j):
@@ -172,11 +172,11 @@ class EdgeGrid(Scene):
         self.play(Write(note2))
         self.wait(0.5)
         self.play(Create(edges, lag_ratio=0.05), run_time=2)
-        note3 = MathTex(r"e = 1", r"\text{ where } Dx \text{ jumps}", font_size=34)
+        note3 = MathTex(r"e = 1", r"\text{ where } D_0u \text{ jumps}", font_size=34)
         note3[0].set_color(EDGE_COLOR)
         note3.next_to(note2, DOWN, buff=0.5, aligned_edge=LEFT)
         self.play(Write(note3))
-        note4 = MathTex(r"(1-e)\odot Dx = 0", r"\Rightarrow\text{ no smoothing there}",
+        note4 = MathTex(r"(1-e)\odot D_0u = 0", r"\Rightarrow\text{ no smoothing there}",
                         font_size=34).next_to(note3, DOWN, buff=0.35, aligned_edge=LEFT)
         note4[0].set_color(SMOOTH_COLOR)
         self.play(Write(note4))

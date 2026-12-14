@@ -11,9 +11,9 @@ from pdms.data import add_noise, synthetic_image
 def main():
     p = parser(__doc__)
     p.add_argument("--algo", choices=["PALM", "SLPAM"], default="SLPAM")
-    p.add_argument("--eps", type=float, default=2.0, help="first epsilon, in pixels")
-    p.add_argument("--eps_min", type=float, default=0.1)
-    p.add_argument("--it", type=int, default=50, help="iterations per eps stage")
+    p.add_argument("--eps", type=float, default=2.0, help="first epsilon (paper: 2)")
+    p.add_argument("--eps_min", type=float, default=0.02, help="last epsilon (paper: 0.02)")
+    p.add_argument("--it", type=int, default=40, help="iterations per eps stage")
     args = p.parse_args()
     setup_matplotlib(args)
     import matplotlib.pyplot as plt

@@ -67,10 +67,17 @@ python examples/dms_denoiser.py --z notebooks/10081_noisy.jpg --algo SLPAM-eps-d
 
 ## Reference solver and more examples
 
-`pdms/` is a short NumPy implementation of the model above, written for this repository:
-PALM and SL-PAM, ℓ1 and Ambrosio–Tortorelli penalties, and ε-descent. It is not the
-authors' original `tools_dms` library: it denoises only (`A` = identity), takes ε **in
-pixels**, and uses a proximal weight `d = 1` in the SL-PAM edge step.
+`pdms/` is a short NumPy implementation of the paper's model, written for this repository.
+It is not the authors' original `tools_dms` library. It follows the paper's discretisation:
+- the image is a cell complex, with pixels on vertices and `e` on the edges between them;
+- `D0 = [H; V]` maps vertices to edges, and `D1 = [V, -H]` (a discrete curl) maps edges to faces;
+- the Ambrosio–Tortorelli penalty is `R_AT(e) = ||e||²/(4ε) + ε||D1 e||²`;
+- boundaries are periodic, so the PALM-AT edge update (Proposition 1) is solved exactly
+  in the Fourier domain, while SL-PAM-AT (Proposition 2) uses conjugate gradient;
+- ε-descent and the multiresolution Golden-grid search (Algorithm 3) are included.
+
+It handles denoising only (`A` = identity). The SL-PAM proximal weight defaults to
+`d = 1`; the paper uses `1e-4`, which can stall on noisy starts.
 
 ```python
 from pdms import dms, psnr
@@ -82,7 +89,7 @@ res.x, res.e, res.energies
 |---|---|
 | `examples/compare_schemes.py` | PALM vs SL-PAM, ℓ1 vs AT, on a synthetic image: PSNR, edge Jaccard, objective decrease |
 | `examples/eps_descent.py` | AT contours sharpening as ε decreases |
-| `examples/parameter_grid.py` | Grid search of (β, λ) by PSNR |
+| `examples/parameter_grid.py` | Plain grid vs multiresolution Golden-grid search of (β, λ) |
 | `examples/color_denoising.py` | Colour image with one shared edge map |
 
 Each takes `--save FILE` and `--no-show`. Saved outputs are in `docs/figures/`.
@@ -95,11 +102,17 @@ Tests: `python -m pytest tests`.
 `visualizations/dms_scenes.py` holds [Manim](https://www.manim.community/) scenes in the
 3Blue1Brown style (black background, Computer Modern / CMU Serif): the functional term
 by term, where edge variables live, SL-PAM iterations, PALM vs SL-PAM, and ε-descent.
-A rendered cut is [`docs/videos/dms_explainer.mp4`](docs/videos/dms_explainer.mp4).
+
+| Video | Content |
+|---|---|
+| [`docs/videos/dms_explainer.mp4`](docs/videos/dms_explainer.mp4) (1 min 20 s) | Overview: the model, edges between pixels, SL-PAM at work, PALM vs SL-PAM |
+| [`docs/videos/at_discretization.mp4`](docs/videos/at_discretization.mp4) (2 min 52 s) | The paper's discrete AT in detail: the cell complex, `D0` and its incidence matrix, `D1` as a curl with `D1 D0 = 0`, what each AT term rewards, Propositions 1–2 and the Fourier inversion, Algorithms 1–2, ε = 2 ↘ 0.02, Golden-grid search, Table 2 |
 
 ```bash
 pip install -r requirements-viz.txt
 manim -qh visualizations/dms_scenes.py ModelIntro EdgeGrid Iterations SchemeComparison EpsDescent
+manim -qh visualizations/at_discretization.py ATCellComplex ATIncidenceD0 ATCurlD1 ATPenalty \
+    ATProximal ATAlgorithms ATEpsDescent ATGoldenGrid ATResults
 ```
 
 ## GUI

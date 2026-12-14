@@ -4,33 +4,35 @@ Scope: everything tracked in this repository. The paper is Le, Pustelnik & Foare
 *Proximal based strategies for solving Discrete Mumford-Shah with Ambrosio-Tortorelli
 penalization on edges*, IEEE SPL 29 (2022), 952–956 (open copy: HAL hal-03381093).
 
-> The full text could not be downloaded during this audit. The summary below of the
-> paper comes from prior knowledge of it and of the SL-PAM paper it builds on (Foare,
-> Pustelnik & Condat, IEEE TIP 2020). Check it against the PDF before you quote it.
+> Updated after reading the paper (HAL version, `hal-03381093v1`).
 
-## 1. The paper in brief
+Objective, eq. (2)::
 
-Objective (as in the README):
+    min_{u, e}  1/2 ||A u - z||^2  +  beta ||(1 - e) ⊙ D0 u||^2  +  lambda R(e)
 
-    min_{x,e}  1/2 ||A x - z||^2  +  beta ||(1 - e) ⊙ D x||^2  +  lambda h(e)
-
-* `x` is the restored image, `e` the edges, which live on the gradient grid of `D x`
-  (horizontal and vertical differences). `e` near 1 means "an edge is here", which
-  switches off the smoothing there.
-* `h` is either `||e||_1` (the earlier D-MS model) or the discrete Ambrosio–Tortorelli term
-  `h(e) = eps ||D e||^2 + 1/(4 eps) ||e||^2`, which makes contours thin and connected
-  when `eps` is small.
-* Algorithms: **PALM** (proximal gradient steps on both blocks) and **SL-PAM**
-  (a proximal gradient step on `x`, and an exact proximal step on `e`). With the AT term
-  the `e` step is a quadratic problem, which the code apparently solves in the Fourier
-  domain (the notebook calls it "AT-fourier").
-* **eps-descent**: run the solver with `eps` divided by a fixed factor at each stage, until
-  `eps_AT_min`. The notebook's log shows factor 1.5 (0.5, 0.333, 0.222, ...).
-* Convergence: PALM and SL-PAM converge to a critical point under the Kurdyka–Łojasiewicz
-  property, provided the step sizes respect the Lipschitz constants. The eps-descent variant
-  is a continuation heuristic; there is no convergence proof for the outer loop.
-* The problem is non-convex: results depend on the start point, on `beta` and `lambda`,
-  and on `eps`. The paper picks `beta` and `lambda` by grid search against the clean image.
+* **Discretisation (discrete exterior calculus):** the image is a 2D cell complex.
+  Pixels `u` live on the vertices, and the contours `e` on the edges between them.
+  Without boundary conditions there are |E| = 2N − Nr − Nc edges; faces lie between
+  four pixels. `D0 = [H; V]` is the oriented vertex-to-edge incidence matrix, so
+  `e = [e_h; e_v]`.
+* **AT penalty, eq. (4):** `R_AT(e) = ||e||²/(4ε) + ε||D1 e||²`. Here
+  `D1 = [V, −H]` (eq. 5) is the edge-to-face incidence matrix, a discrete curl. Large ε
+  gives thick contours that help locate the discontinuities; ε → 0 gives sparse, thin ones.
+* **Algorithms:** PALM-AT (Alg. 1) and SL-PAM-AT (Alg. 2) converge to a critical point,
+  following Bolte–Sabach–Teboulle and the authors' earlier SL-PAM paper.
+  - **PALM-AT edge step, Proposition 1:**
+    `(2λε/d_k D1*D1 + (1 + λ/(2εd_k)) Id)^{-1} e`. With periodic boundaries it is
+    inverted cheaply in Fourier through a block inversion lemma.
+  - **SL-PAM-AT edge step, Proposition 2:** adds `2β/d_k diag((D0u)²)`, which breaks
+    the Fourier structure. That makes SL-PAM-AT costly: 60–840 s per (β, λ), against
+    1–10 s for PALM-AT.
+* **Settings:** ζ = 1e-4, `c_k = 1.01·2β`, `d_k = 1e-4` (SL-PAM), `d_k = 1.01 β L`
+  (PALM). ε is fixed at 0.2 or decreased from 2 to 0.02. (β, λ) are chosen by a
+  multiresolution Golden-grid search (Alg. 3): a 5 × 5 grid, re-centred on the best point
+  with half the width at each level.
+* **Results (Table 2, Jaccard):** T-ROF 0.530, PALM-ℓ1 0.869, SL-PAM-ℓ1 0.876,
+  PALM-AT(0.2) 0.869, SL-PAM-AT(0.2) 0.883, PALM-AT(2↘0.02) 0.886,
+  SL-PAM-AT(2↘0.02) 0.899.
 
 ## 2. Findings in the code
 
