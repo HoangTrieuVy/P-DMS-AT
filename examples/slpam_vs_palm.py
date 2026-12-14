@@ -1,84 +1,73 @@
-import sys
-sys.path.insert(0, '../python_dms/lib/')
-# from dms_new import *
-from tools_dms import *
-# from tools_dms_cuda import *
+"""Run one DMS scheme on a noisy crop of a BSDS image and show the eps-descent path.
 
-from PIL import Image
-import cv2
-import scipy.io
+The last figure expects an eps-descent method: ``process()`` then also returns
+the image and the edges obtained for each epsilon (outputs 3 and 4).
+"""
 import math
+import sys
+import time
+from pathlib import Path
 
-# data = scipy.io.loadmat('../degraded_images/dots_52_v3_noise_0.05_blur_1_1_3.mat')
-# image_np    = data['f']
-# image_np_noisy 	 = data['fNoisy']
-# exact_contour = data['e_exacte']
+import matplotlib.pyplot as plt
+import numpy as np
+from PIL import Image
 
+REPO_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO_ROOT))
+from dms_path import load_tools_dms  # noqa: E402
 
-image = cv2.imread('10081.jpg', cv2.IMREAD_COLOR)
-image = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY) 
-# # image = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
-image_np = np.asarray(image, dtype="int32" )
-size= 300
-image_np = np.asarray(image, dtype="int32" )[0:size,0:size]/255.
-np.random.seed(1)
-image_np_noisy = (image_np + 0.1*np.random.normal(0,1,size=image_np.shape))
-# plt.figure()
-# plt.imshow(image_np_noisy)
-# plt.show()
-A = np.ones((image_np_noisy.shape[0],image_np_noisy.shape[1]))
-# 
-# method='SLPAM'
-method='SLPAM-eps-descent'
-# method='PALM-eps-descent'
-# norm_type='AT'
-# method='PALM'
-norm_type='AT'
-# norm_type='l1'
-eps=2
-eps_AT_min=0.002
+tools = load_tools_dms()
 
-time_start= time.time()
-model = DMS(beta=3.485,lamb=0.00205,
-            method=method,MaximumIteration=1,
-            noised_image_input=image_np_noisy, norm_type=norm_type,stop_criterion=1e-4,
-            dk_SLPAM_factor=1e-4,optD='OptD',eps=eps,eps_AT_min=eps_AT_min,A=A)
+SIZE = 300
+NOISE_STD = 0.1
+METHOD = "SLPAM-eps-descent"  # or "PALM", "SLPAM", "PALM-eps-descent"
+NORM_TYPE = "AT"  # or "l1"
+EPS = 2
+EPS_AT_MIN = 0.002
+# Must match the decrease factor used inside tools_dms (eps <- eps / 1.5).
+DESCENT_FACTOR = 1.5
 
-out = model.process()
-print('time:  ',time.time()-time_start)
-cont =out[0] 
 
 def edges_to_pix_contour(cont_edges):
-    pix = cont_edges[:,:,0]+cont_edges[:,:,1]
-    return np.clip(pix,0,1)
+    """Merge horizontal and vertical edges into one pixel map in [0, 1]."""
+    return np.clip(cont_edges[:, :, 0] + cont_edges[:, :, 1], 0, 1)
 
-cont_thres = np.ones_like(cont)*(cont>0.1)
 
-print(PSNR(out[1],image_np))
-# print(jaccard(cont_thres,exact_contour))
+image = Image.open(REPO_ROOT / "testset" / "10081.jpg").convert("L")
+image_np = np.asarray(image, dtype=np.float64)[:SIZE, :SIZE] / 255.0
+np.random.seed(1)  # legacy seeding kept so the noise matches earlier runs
+image_np_noisy = image_np + NOISE_STD * np.random.normal(0, 1, size=image_np.shape)
+A = np.ones(image_np_noisy.shape[:2])
+
+time_start = time.time()
+model = tools.DMS(beta=3.485, lamb=0.00205, method=METHOD, MaximumIteration=1,
+                  noised_image_input=image_np_noisy, norm_type=NORM_TYPE, stop_criterion=1e-4,
+                  dk_SLPAM_factor=1e-4, optD="OptD", eps=EPS, eps_AT_min=EPS_AT_MIN, A=A)
+out = model.process()
+print("time:", time.time() - time_start)
+cont = out[0]
+print("PSNR:", tools.PSNR(out[1], image_np))
+
 plt.figure()
 plt.subplot(321)
-plt.imshow(out[1],'gray')
+plt.imshow(out[1], "gray")
 plt.subplot(322)
-plt.imshow(image_np_noisy,'gray')
+plt.imshow(image_np_noisy, "gray")
 plt.subplot(323)
-plt.imshow(edges_to_pix_contour(cont),'gray')
+plt.imshow(edges_to_pix_contour(cont), "gray")
 plt.subplot(324)
-plt.imshow(edges_to_pix_contour(cont)>eps_AT_min,'gray')
-# plt.hist(cont[:,:,0].flatten())
+plt.imshow(edges_to_pix_contour(cont) > EPS_AT_MIN, "gray")
 plt.subplot(325)
-plt.plot(out[2],label=method)
+plt.plot(out[2], label=METHOD)
 plt.legend()
 plt.show()
 
-descent_factor= 1.5
-sizeplot = int(np.ceil(math.log(eps/eps_AT_min,descent_factor)))
-plt.figure()
-for i in range(sizeplot):
-    plt.subplot(3,sizeplot,i+1)
-    plt.imshow(out[3][i],'gray')
-    plt.subplot(3,sizeplot,i+sizeplot+1)
-    plt.imshow(edges_to_pix_contour(out[4][i]),'gray')
-    # plt.subplot(3,sizeplot,i+2*sizeplot+1)
-plt.show()
-
+if METHOD.endswith("eps-descent"):
+    n_eps = min(int(np.ceil(math.log(EPS / EPS_AT_MIN, DESCENT_FACTOR))), len(out[3]))
+    plt.figure()
+    for i in range(n_eps):
+        plt.subplot(3, n_eps, i + 1)
+        plt.imshow(out[3][i], "gray")
+        plt.subplot(3, n_eps, i + n_eps + 1)
+        plt.imshow(edges_to_pix_contour(out[4][i]), "gray")
+    plt.show()

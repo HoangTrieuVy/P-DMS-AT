@@ -1,20 +1,9 @@
-# SL-PAM and PALM algorithm applied to joint image restauration and edges detection
- 
-# Requirements:
-
-
-# pillow>=8.0.1
-Pillow == 9.2.0
+# Python >= 3.8
 numpy
-matplotlib
 scipy
-
-
-# open-cv
-#pip install opencv-python
-opencv-python
-# skimage
-#python -m pip install -U scikit-image
-scikit-image
-
-PyQt5
+matplotlib
+Pillow>=10.3.0        # versions before 10.3 have published CVEs (e.g. CVE-2023-50447, CVE-2024-28219)
+opencv-python         # used by the GUI (denoiser_IDE.py)
+PyQt5                 # GUI only; PyQt5 is GPL-3.0 or commercial, see README
+scikit-image          # not imported by the scripts here; kept for the solver library
+tqdm                  # progress bars printed by the solver library

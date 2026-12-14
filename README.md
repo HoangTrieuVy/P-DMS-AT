@@ -7,15 +7,18 @@
 <details open>
 <summary>Install</summary>
 
-Clone the repository and install [requirements.txt]() in a
-[**Python>=3.7.0**](https://www.python.org/) environment,
-
+Clone the repository and install [requirements.txt](requirements.txt) in a
+[**Python>=3.8**](https://www.python.org/) environment:
 
 ```bash
-git clone https://github.com/HoangTrieuVy/GGS-DMS # clone
-cd your_repo
-pip install -r requirements.txt  # install
+git clone https://github.com/HoangTrieuVy/P-DMS-AT
+cd P-DMS-AT
+pip install -r requirements.txt
 ```
+
+> **Note:** the solver library (`tools_dms.py`, which defines `DMS`, `PSNR` and `draw_contour`)
+> is not included in this repository. Place it in `python_dms/lib/`, or set the `DMS_LIB`
+> environment variable to the folder that contains it. Without it the scripts stop with an error.
 
 </details>
 
@@ -26,10 +29,10 @@ Denoising with discrete Mumford-Shah functional:
 $$\min_{x,e} \frac{1}{2} \Vert A x - z \Vert_2^2 + \beta \Vert (1-e)\odot Dx \Vert_2^2 + \lambda h(e)$$
  
  Remarks:
- * Input degraded images can be in standard image format (.png, .jpeg,...)  or .mat file (where the noisy image shuld be denoted by 'z').
- * As an option, the original image can be specified allowing to find the optimal $\lambda$ and $\beta$ hyperparameters minimizing the PSNR.
+ * Input degraded images can be in a standard image format (.png, .jpeg, ...) or a .mat file, where the noisy image is stored as `z` (or `fNoisy`), and optionally the clean image as `x` (or `f`) and the operator as `A_python`.
+ * As an option, the original image can be given with `--x`; the PSNR of the noisy and denoised images is then reported. (Automatic search of $\lambda$ and $\beta$ is not part of this script.)
  * The penalization over the edges variable can be either the $\ell_1$-norm or Ambrosio-Tortorelli penalization.
- * The default method is PALM with $h = \Vert \cdot \Vert_1$.
+ * The default method is SL-PAM with $h = \Vert \cdot \Vert_1$.
  * The default parameter for Ambrosio-Tortorelli is  eps = 0.02.
  * SLPAM with Ambrosio-Tortorelli penalization is numerically costly.
 
@@ -46,17 +49,24 @@ optional arguments:
   --eps_AT_min EPS    minimum epsilon when using AT eps decreasing to 0 
   --it IT      number of iteration
   --color      'grayscale' or 'color'
-  --edges      'similar' or 'distinct' edges for 3 channels color images 
+  --edges      'similar' or 'distinct' edges for 3 channels color images
+  --save PATH  save the result figure
+  --no-show    do not open a figure window
  ```
  
 ```bash
-cd examples
+python examples/dms_denoiser.py --z notebooks/10081_noisy.jpg --algo SLPAM --b 4 --l 1e-2
 
-python dms_denoiser.py --z ..\notebooks\10081_noisy.jpg --algo SLPAM  --b 4 --l 1e-2 
+python examples/dms_denoiser.py --z notebooks/10081_noisy.jpg --algo SLPAM --norm AT --b 4 --l 1e-2 --eps 0.02 --eps_AT_min 0.002
 
-python dms_denoiser.py --z ..\notebooks\10081_noisy.jpg  --algo SLPAM--norm AT --b 4 --l 1e-2 --eps 0.02 --eps_AT_min 0.002
-
-python dms_denoiser.py --z ..\notebooks\10081_noisy.jpg  --algo SLPAMeps-descent --norm AT --b 4 --l 3e-3 --eps 0.02 --eps_AT_min 0.002
+python examples/dms_denoiser.py --z notebooks/10081_noisy.jpg --algo SLPAM-eps-descent --norm AT --b 4 --l 3e-3 --eps 0.02 --eps_AT_min 0.002
 
  ```
-  
+
+</details>
+
+## GUI
+
+`python denoiser_IDE.py` opens a small PyQt5 window to denoise an image with a median filter or DMS.
+PyQt5 is licensed GPL-3.0 (or commercial): if you distribute the GUI, its GPL terms apply to it,
+even though this repository's code is MIT-licensed.
