@@ -105,8 +105,23 @@ by term, where edge variables live, SL-PAM iterations, PALM vs SL-PAM, and ε-de
 
 | Video | Content |
 |---|---|
+| [`docs/videos/full_presentation.mp4`](docs/videos/full_presentation.mp4) (5 min 30 s) | Everything in one talk: title, introduction, state of the art (two-step ROF/T-ROF, Mumford–Shah and its approximations), contributions, the discrete AT model, algorithms, experiments, conclusion |
 | [`docs/videos/dms_explainer.mp4`](docs/videos/dms_explainer.mp4) (1 min 20 s) | Overview: the model, edges between pixels, SL-PAM at work, PALM vs SL-PAM |
 | [`docs/videos/at_discretization.mp4`](docs/videos/at_discretization.mp4) (2 min 52 s) | The paper's discrete AT in detail: the cell complex, `D0` and its incidence matrix, `D1` as a curl with `D1 D0 = 0`, what each AT term rewards, Propositions 1–2 and the Fourier inversion, Algorithms 1–2, ε = 2 ↘ 0.02, Golden-grid search, Table 2 |
+
+<p align="center">
+  <img src="docs/gifs/ATCurlD1.gif" width="49%"> <img src="docs/gifs/ATPenalty.gif" width="49%">
+  <img src="docs/gifs/Iterations.gif" width="49%"> <img src="docs/gifs/ATEpsDescent.gif" width="49%">
+  <img src="docs/gifs/ATCellComplex.gif" width="49%"> <img src="docs/gifs/ATGoldenGrid.gif" width="49%">
+</p>
+
+To rebuild the full video and the GIFs (scenes already rendered are reused; set `FORCE=1` to re-render):
+
+```bash
+bash visualizations/make_presentation.sh -qh
+```
+
+Or render single scenes:
 
 ```bash
 pip install -r requirements-viz.txt
