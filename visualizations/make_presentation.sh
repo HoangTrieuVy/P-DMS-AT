@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Render every scene, join them into docs/videos/full_presentation.mp4 and make GIFs.
+# Render every scene, join them into docs/presentation.mp4 and make the README GIFs.
 # Usage: bash visualizations/make_presentation.sh [-ql|-qm|-qh]   (default -qh)
 set -euo pipefail
 QUALITY="${1:--qh}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 MEDIA="${MEDIA_DIR:-$ROOT/media}"
-OUT="$ROOT/docs/videos"
+OUT="$ROOT/docs"
 cd "$ROOT"
 
 ORDER=(
@@ -32,21 +32,23 @@ for item in "${ORDER[@]}"; do
   echo "file '$video'" >> "$LIST"
 done
 mkdir -p "$OUT"
-ffmpeg -v error -y -f concat -safe 0 -i "$LIST" -c copy "$OUT/full_presentation.mp4"
-echo "wrote $OUT/full_presentation.mp4"
+ffmpeg -v error -y -f concat -safe 0 -i "$LIST" -c copy "$OUT/presentation.mp4"
+echo "wrote $OUT/presentation.mp4"
 
-# GIFs: 640 px wide, 12 fps, palette per clip
+# GIFs for the README: 640 px wide, 10 fps, one palette per clip, optional speed-up
 mkdir -p "$ROOT/docs/gifs"
-gif() {  # file scene start duration
-  local src="$MEDIA/videos/$1/$RES/$2.mp4" dst="$ROOT/docs/gifs/$2.gif"
-  ffmpeg -v error -y -ss "$3" -t "$4" -i "$src" \
-    -vf "fps=12,scale=640:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=96[p];[b][p]paletteuse=dither=bayer:bayer_scale=4" \
+gif() {  # name file scene start duration speed
+  local src="$MEDIA/videos/$2/$RES/$3.mp4" dst="$ROOT/docs/gifs/$1.gif"
+  ffmpeg -v error -y -ss "$4" -t "$5" -i "$src" \
+    -vf "setpts=PTS/$6,fps=10,scale=640:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=64[p];[b][p]paletteuse=dither=bayer:bayer_scale=5" \
     "$dst"
   echo "wrote $dst"
 }
-gif dms_scenes Iterations 1 13
-gif at_discretization ATCellComplex 0 14
-gif at_discretization ATCurlD1 2 14
-gif at_discretization ATPenalty 3 11
-gif at_discretization ATEpsDescent 2 13
-gif at_discretization ATGoldenGrid 1 13
+gif 01_problem        presentation      IntroProblem 0.5 12.5 1.3
+gif 02_model          dms_scenes        ModelIntro   0.5 9.0  1.2
+gif 03_edges          dms_scenes        EdgeGrid     1.0 15.5 1.5
+gif 04_curl           at_discretization ATCurlD1     1.0 22.0 1.6
+gif 05_at_penalty     at_discretization ATPenalty    1.0 11.8 1.3
+gif 06_algorithm      dms_scenes        Iterations   1.0 16.3 1.3
+gif 07_eps_descent    at_discretization ATEpsDescent 1.0 15.2 1.3
+gif 08_results        at_discretization ATResults    0.5 11.0 1.2
