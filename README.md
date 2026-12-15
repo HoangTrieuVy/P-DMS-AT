@@ -1,14 +1,148 @@
-# Joint image restoration and contour detection using Discrete Mumford-Shah with Ambrosio-Tortorelli penalization
-> **Hoang Trieu Vy Le, [Nelly Pustelnik](https://perso.ens-lyon.fr/nelly.pustelnik/), [Marion Foare](https://perso.ens-lyon.fr/marion.foare/),**
-*Proximal based strategies for solving Discrete Mumford-Shah with Ambrosio-Tortorelli penalization on edges,* IEEE Signal Processing Letters, vol. 29, pp. 952- 956, 2022. [Download](https://ieeexplore.ieee.org/abstract/document/9723590)
+# P-DMS-AT: denoise an image and find its contours, in one go
 
-## <div align="center">Quick start Examples </div>
+Code for the paper
 
-<details open>
-<summary>Install</summary>
+> **Proximal based strategies for solving Discrete Mumford-Shah with Ambrosio-Tortorelli penalization on edges**<br>
+> Hoang Trieu Vy Le, Marion Foare, Nelly Pustelnik<br>
+> *IEEE Signal Processing Letters*, vol. 29, pp. 952–956, 2022 ·
+> [IEEE](https://ieeexplore.ieee.org/abstract/document/9723590) · [PDF (HAL)](https://hal.science/hal-03381093/file/SPL.pdf)
 
-Clone the repository and install [requirements.txt](requirements.txt) in a
-[**Python>=3.8**](https://www.python.org/) environment:
+<p align="center">
+  <a href="docs/presentation.mp4"><img src="docs/gifs/06_algorithm.gif" width="80%" alt="The algorithm restores a noisy image while yellow contours appear"></a>
+  <br>
+  <b>▶ <a href="docs/presentation.mp4">Watch the 5-minute video presentation</a></b> (MP4, 17 MB)
+</p>
+
+**In one sentence:** from a noisy (and possibly blurred) image, we recover a clean image
+**and** its contours at the same time. The contours are placed *between* pixels and
+penalised with a discrete version of the Ambrosio–Tortorelli functional, and two
+proximal algorithms with convergence guarantees solve the problem.
+
+**Contents:**
+[The paper in 8 pictures](#the-paper-in-8-pictures) ·
+[Quick start](#quick-start) ·
+[Examples](#examples) ·
+[What is in this repository](#what-is-in-this-repository) ·
+[Rebuild the video](#rebuild-the-video-and-gifs) ·
+[Citation](#citation)
+
+---
+
+## The paper in 8 pictures
+
+### 1. The problem
+
+<img src="docs/gifs/01_problem.gif" width="60%" align="right">
+
+We observe **z = Au + n**: the true image *u*, blurred by *A* and corrupted by Gaussian
+noise *n*.
+
+Most methods first restore *u*, then extract contours from the result. Here, we estimate the
+image *û* **and** its contours *ê* **jointly**.
+
+<br clear="right">
+
+### 2. The model: discrete Mumford–Shah
+
+<img src="docs/gifs/02_model.gif" width="60%" align="right">
+
+$$\min_{u,e}\ \tfrac12\|Au-z\|_2^2+\beta\,\|(1-e)\odot D_0u\|_2^2+\lambda\,R(e)$$
+
+- the first term keeps *u* close to the data;
+- the second term smooths *u* everywhere, **except** where *e* = 1 (a contour);
+- the third term keeps the contours short.
+
+β and λ balance the three terms.
+
+<br clear="right">
+
+### 3. Contours live between pixels
+
+<img src="docs/gifs/03_edges.gif" width="60%" align="right">
+
+Pixels are the vertices of a grid. Each contour variable *e* sits on an **edge** between
+two neighbouring pixels.
+
+*D₀* takes differences between neighbours. Where the image jumps, *e* turns on, and the
+smoothing across that edge switches off.
+
+<br clear="right">
+
+### 4. A discrete curl, D₁
+
+<img src="docs/gifs/04_curl.gif" width="60%" align="right">
+
+The grid is treated as a *cell complex* (vertices, edges, faces), following discrete
+exterior calculus:
+
+- *D₀ = [H; V]* maps pixels to edges;
+- *D₁ = [V, −H]* maps edges to faces: it circulates around each small square.
+
+Since *D₁D₀ = 0*, *D₁e* only sees where contours start, stop or break.
+
+<br clear="right">
+
+### 5. The Ambrosio–Tortorelli penalty on edges
+
+<img src="docs/gifs/05_at_penalty.gif" width="60%" align="right">
+
+$$R_{AT}(e)=\frac{1}{4\varepsilon}\|e\|_2^2+\varepsilon\,\|D_1e\|_2^2$$
+
+- the first term asks for **few** contour edges;
+- the second term asks for contours that **do not break**: a straight line costs 2, the
+  same edges scattered cost 12.
+
+As ε → 0, the contours become thin.
+
+<br clear="right">
+
+### 6. Two proximal algorithms
+
+<img src="docs/gifs/06_algorithm.gif" width="60%" align="right">
+
+Each iteration alternates between the image *u* and the contours *e*:
+
+- **PALM-AT**: the contour update has a closed form, solved exactly with FFTs. It is fast.
+- **SL-PAM-AT**: exact contour step, slightly better results, but it needs a linear
+  solve at each iteration. It is slow.
+
+Both converge to a critical point.
+
+<br clear="right">
+
+### 7. Letting ε decrease: 2 ↘ 0.02
+
+<img src="docs/gifs/07_eps_descent.gif" width="60%" align="right">
+
+A large ε gives thick contours that find the discontinuities. Decreasing ε, and warm-starting
+each stage from the previous one, then **thins** them.
+
+This mimics the Γ-convergence of Ambrosio–Tortorelli to Mumford–Shah.
+
+<br clear="right">
+
+### 8. Results
+
+<img src="docs/gifs/08_results.gif" width="60%" align="right">
+
+Contour quality, measured by the Jaccard index (higher is better), from Table 2 of the
+paper:
+
+| Method | Jaccard |
+|---|---|
+| T-ROF (restore, then threshold) | 0.530 |
+| PALM-ℓ1 / SL-PAM-ℓ1 | 0.869 / 0.876 |
+| PALM-AT / SL-PAM-AT, ε = 0.2 | 0.869 / 0.883 |
+| **PALM-AT / SL-PAM-AT, ε = 2 ↘ 0.02** | **0.886 / 0.899** |
+
+β and λ are chosen by a *multiresolution Golden-grid search*: a 5×5 grid, zoomed in around
+the best point at each level.
+
+<br clear="right">
+
+---
+
+## Quick start
 
 ```bash
 git clone https://github.com/HoangTrieuVy/P-DMS-AT
@@ -16,122 +150,130 @@ cd P-DMS-AT
 pip install -r requirements.txt
 ```
 
-> **Note:** the solver library (`tools_dms.py`, which defines `DMS`, `PSNR` and `draw_contour`)
-> is not included in this repository. Place it in `python_dms/lib/`, or set the `DMS_LIB`
-> environment variable to the folder that contains it. Without it the scripts stop with an error.
-
-</details>
-
-<details open>
-<summary>Denoisers</summary>
-Denoising with discrete Mumford-Shah functional:
-
-$$\min_{x,e} \frac{1}{2} \Vert A x - z \Vert_2^2 + \beta \Vert (1-e)\odot Dx \Vert_2^2 + \lambda h(e)$$
- 
- Remarks:
- * Input degraded images can be in a standard image format (.png, .jpeg, ...) or a .mat file, where the noisy image is stored as `z` (or `fNoisy`), and optionally the clean image as `x` (or `f`) and the operator as `A_python`.
- * As an option, the original image can be given with `--x`; the PSNR of the noisy and denoised images is then reported. (Automatic search of $\lambda$ and $\beta$ is not part of this script.)
- * The penalization over the edges variable can be either the $\ell_1$-norm or Ambrosio-Tortorelli penalization.
- * The default method is SL-PAM with $h = \Vert \cdot \Vert_1$.
- * The default parameter for Ambrosio-Tortorelli is  eps = 0.02.
- * SLPAM with Ambrosio-Tortorelli penalization is numerically costly.
-
-```bash
-optional arguments:
-  -h, --help   show this help message and exit
-  --z Z        noisy image path
-  --x X        original image path
-  --b B        beta
-  --l L        lambda
-  --algo ALGO  PALM, SLPAM,PALM-eps-descent,SLPAM-eps-descent
-  --norm NORM  l1, AT
-  --eps EPS    epsilon in the Ambrosio-Tortorelli penalization
-  --eps_AT_min EPS    minimum epsilon when using AT eps decreasing to 0 
-  --it IT      number of iteration
-  --color      'grayscale' or 'color'
-  --edges      'similar' or 'distinct' edges for 3 channels color images
-  --save PATH  save the result figure
-  --no-show    do not open a figure window
- ```
- 
-```bash
-python examples/dms_denoiser.py --z notebooks/10081_noisy.jpg --algo SLPAM --b 4 --l 1e-2
-
-python examples/dms_denoiser.py --z notebooks/10081_noisy.jpg --algo SLPAM --norm AT --b 4 --l 1e-2 --eps 0.02 --eps_AT_min 0.002
-
-python examples/dms_denoiser.py --z notebooks/10081_noisy.jpg --algo SLPAM-eps-descent --norm AT --b 4 --l 3e-3 --eps 0.02 --eps_AT_min 0.002
-
- ```
-
-</details>
-
-## Reference solver and more examples
-
-`pdms/` is a short NumPy implementation of the paper's model, written for this repository.
-It is not the authors' original `tools_dms` library. It follows the paper's discretisation:
-- the image is a cell complex, with pixels on vertices and `e` on the edges between them;
-- `D0 = [H; V]` maps vertices to edges, and `D1 = [V, -H]` (a discrete curl) maps edges to faces;
-- the Ambrosio–Tortorelli penalty is `R_AT(e) = ||e||²/(4ε) + ε||D1 e||²`;
-- boundaries are periodic, so the PALM-AT edge update (Proposition 1) is solved exactly
-  in the Fourier domain, while SL-PAM-AT (Proposition 2) uses conjugate gradient;
-- ε-descent and the multiresolution Golden-grid search (Algorithm 3) are included.
-
-It handles denoising only (`A` = identity). The SL-PAM proximal weight defaults to
-`d = 1`; the paper uses `1e-4`, which can stall on noisy starts.
+Denoise an image and get its contours in a few lines:
 
 ```python
+import numpy as np
 from pdms import dms, psnr
-res = dms(z, beta=4, lamb=0.01, algo="SLPAM", norm="AT", eps=0.3)
-res.x, res.e, res.energies
+from pdms.data import synthetic_image, add_noise
+
+clean = synthetic_image(128)             # grayscale image in [0, 1]
+noisy = add_noise(clean, 0.1)            # add Gaussian noise, std 0.1
+
+res = dms(noisy, beta=4, lamb=0.01, algo="PALM", norm="AT", eps=0.2)
+
+print(f"PSNR: {psnr(noisy, clean):.1f} dB -> {psnr(res.x, clean):.1f} dB")
+image, contours = res.x, res.e           # contours: shape (H, W, 2), horizontal and vertical edges
 ```
 
-| Example | Shows |
+The main options of `dms(...)`:
+
+| Option | Values | Meaning |
+|---|---|---|
+| `algo` | `"PALM"`, `"SLPAM"`, `"PALM-eps-descent"`, `"SLPAM-eps-descent"` | algorithm; `-eps-descent` lets ε decrease |
+| `norm` | `"AT"`, `"l1"` | contour penalty: Ambrosio–Tortorelli, or ℓ1 |
+| `beta`, `lamb` | > 0 | smoothness weight β, contour-length weight λ |
+| `eps`, `eps_min` | e.g. `2`, `0.02` | ε of AT; with eps-descent, from `eps` down to `eps_min` |
+| `max_iter`, `tol` | e.g. `300`, `1e-4` | iterations per stage, and the stopping tolerance |
+
+Colour images (H × W × 3) work too: the three channels share one contour map.
+
+---
+
+## Examples
+
+Each script runs on its own and takes `--save FILE` and `--no-show`. Their outputs are in
+[`docs/figures/`](docs/figures).
+
+| Script | What it shows |
 |---|---|
-| `examples/compare_schemes.py` | PALM vs SL-PAM, ℓ1 vs AT, on a synthetic image: PSNR, edge Jaccard, objective decrease |
-| `examples/eps_descent.py` | AT contours sharpening as ε decreases |
-| `examples/parameter_grid.py` | Plain grid vs multiresolution Golden-grid search of (β, λ) |
-| `examples/color_denoising.py` | Colour image with one shared edge map |
-
-Each takes `--save FILE` and `--no-show`. Saved outputs are in `docs/figures/`.
-Tests: `python -m pytest tests`.
-
-![schemes](docs/figures/compare_schemes.png)
-
-## Animations
-
-`visualizations/dms_scenes.py` holds [Manim](https://www.manim.community/) scenes in the
-3Blue1Brown style (black background, Computer Modern / CMU Serif): the functional term
-by term, where edge variables live, SL-PAM iterations, PALM vs SL-PAM, and ε-descent.
-
-| Video | Content |
-|---|---|
-| [`docs/videos/full_presentation.mp4`](docs/videos/full_presentation.mp4) (5 min 30 s) | Everything in one talk: title, introduction, state of the art (two-step ROF/T-ROF, Mumford–Shah and its approximations), contributions, the discrete AT model, algorithms, experiments, conclusion |
-| [`docs/videos/dms_explainer.mp4`](docs/videos/dms_explainer.mp4) (1 min 20 s) | Overview: the model, edges between pixels, SL-PAM at work, PALM vs SL-PAM |
-| [`docs/videos/at_discretization.mp4`](docs/videos/at_discretization.mp4) (2 min 52 s) | The paper's discrete AT in detail: the cell complex, `D0` and its incidence matrix, `D1` as a curl with `D1 D0 = 0`, what each AT term rewards, Propositions 1–2 and the Fourier inversion, Algorithms 1–2, ε = 2 ↘ 0.02, Golden-grid search, Table 2 |
-
-<p align="center">
-  <img src="docs/gifs/ATCurlD1.gif" width="49%"> <img src="docs/gifs/ATPenalty.gif" width="49%">
-  <img src="docs/gifs/Iterations.gif" width="49%"> <img src="docs/gifs/ATEpsDescent.gif" width="49%">
-  <img src="docs/gifs/ATCellComplex.gif" width="49%"> <img src="docs/gifs/ATGoldenGrid.gif" width="49%">
-</p>
-
-To rebuild the full video and the GIFs (scenes already rendered are reused; set `FORCE=1` to re-render):
+| [`examples/compare_schemes.py`](examples/compare_schemes.py) | PALM vs SL-PAM, ℓ1 vs AT, on a synthetic image (PSNR, Jaccard, convergence) |
+| [`examples/eps_descent.py`](examples/eps_descent.py) | contours thinning as ε goes from 2 to 0.02 |
+| [`examples/parameter_grid.py`](examples/parameter_grid.py) | plain grid search vs Golden-grid search for (β, λ) |
+| [`examples/color_denoising.py`](examples/color_denoising.py) | a real colour photo with shared contours |
 
 ```bash
-bash visualizations/make_presentation.sh -qh
+python examples/compare_schemes.py
 ```
 
-Or render single scenes:
+![PALM and SL-PAM with l1 and AT penalties](docs/figures/compare_schemes.png)
+
+---
+
+## What is in this repository
+
+```
+pdms/                     the method (NumPy)
+  solver.py                 D0, D1, PALM / SL-PAM, l1 and AT, eps-descent
+  search.py                 grid search and multiresolution Golden-grid search
+  data.py                   test images
+examples/                 runnable examples (see above)
+tests/                    unit tests: python -m pytest tests
+visualizations/           Manim scenes behind the video and the GIFs
+docs/                     presentation.mp4, GIFs and figures
+testset/                  four BSDS500 images
+notebooks/demo.ipynb      notebook using the original solver
+denoiser_IDE.py           small PyQt5 GUI (median filter or DMS)
+AUDIT.md                  code audit and notes on the paper
+```
+
+<details>
+<summary><b>About <code>pdms/</code> and the original solver</b></summary>
+
+`pdms/` is a compact re-implementation of the paper, written from its equations:
+periodic boundaries, `D1 = [V, −H]`, Proposition 1 solved in the Fourier domain and
+Proposition 2 by conjugate gradient. It covers denoising (`A` = identity). Two differences
+from the paper:
+- SL-PAM uses a proximal weight `d = 1` by default (the paper uses `1e-4`, which can stall);
+- the live results in the video come from `pdms/`. Only the Table 2 numbers are from the paper.
+
+`examples/dms_denoiser.py`, `examples/slpam_vs_palm.py`, the notebook and the GUI use
+the **original** solver library, `tools_dms.py`, which is not in this repository. To use
+them, put it in `python_dms/lib/` or set `DMS_LIB` to its folder:
+
+```bash
+python examples/dms_denoiser.py --z notebooks/10081_noisy.jpg --algo SLPAM --norm AT --b 4 --l 1e-2 --eps 0.02
+```
+
+Options of `dms_denoiser.py`: `--z` noisy image (image file or `.mat` with `z` or `fNoisy`),
+`--x` clean image (to report PSNR), `--b` β, `--l` λ, `--algo`, `--norm`, `--eps`,
+`--eps_AT_min`, `--it`, `--color grayscale|color`, `--edges similar|distinct`,
+`--save PATH`, `--no-show`.
+
+The GUI uses PyQt5, which is GPL-3.0 (or commercial). If you distribute the GUI, its GPL
+terms apply, even though this repository is MIT-licensed.
+</details>
+
+---
+
+## Rebuild the video and GIFs
+
+The animations are made with [Manim](https://www.manim.community/). Install it, plus
+LaTeX and the CMU Serif font (see [`requirements-viz.txt`](requirements-viz.txt)). Then:
 
 ```bash
 pip install -r requirements-viz.txt
-manim -qh visualizations/dms_scenes.py ModelIntro EdgeGrid Iterations SchemeComparison EpsDescent
-manim -qh visualizations/at_discretization.py ATCellComplex ATIncidenceD0 ATCurlD1 ATPenalty \
-    ATProximal ATAlgorithms ATEpsDescent ATGoldenGrid ATResults
+bash visualizations/make_presentation.sh -qh     # -ql for a quick low-quality draft
 ```
 
-## GUI
+This renders every scene, joins them into `docs/presentation.mp4` and rewrites
+`docs/gifs/`. Scenes already rendered are reused; set `FORCE=1` to render them again.
 
-`python denoiser_IDE.py` opens a small PyQt5 window to denoise an image with a median filter or DMS.
-PyQt5 is licensed GPL-3.0 (or commercial): if you distribute the GUI, its GPL terms apply to it,
-even though this repository's code is MIT-licensed.
+---
+
+## Citation
+
+```bibtex
+@article{le2022proximal,
+  title   = {Proximal Based Strategies for Solving Discrete {Mumford-Shah} With
+             {Ambrosio-Tortorelli} Penalization on Edges},
+  author  = {Le, Hoang Trieu Vy and Foare, Marion and Pustelnik, Nelly},
+  journal = {IEEE Signal Processing Letters},
+  volume  = {29},
+  pages   = {952--956},
+  year    = {2022},
+  doi     = {10.1109/LSP.2022.3155307}
+}
+```
+
+MIT License, see [LICENSE](LICENSE).
